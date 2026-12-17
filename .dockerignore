@@ -1,0 +1,7 @@
+*
+!src/
+!src/**
+!docker/
+!docker/entrypoint.sh
+**/__pycache__
+**/*.json

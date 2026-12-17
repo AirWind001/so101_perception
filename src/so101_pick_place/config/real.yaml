@@ -1,0 +1,11 @@
+real_pick_place:
+  ros__parameters:
+    # A value of 1.0 is nominal speed. Range 0.2 to 1.0.
+    speed: 0.65
+    # Jaw joint angle in degrees. Smaller means tighter. Range 3 to 10.
+    grip_deg: 5.5
+    # Positive raises both low poses, in mm. Range -3 to +3.
+    height_trim_mm: 0.0
+    # Encoder zero corrections in degrees, each limited to +/-5.
+    # Order is pan, lift, elbow, wrist flex, wrist roll, jaw.
+    zero_trim_deg: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
