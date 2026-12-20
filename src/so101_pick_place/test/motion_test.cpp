@@ -1,4 +1,5 @@
 #include "so101_pick_place/motion.hpp"
+#include "so101_pick_place/seated_check.hpp"
 
 #include <cmath>
 #include <iostream>
@@ -43,13 +44,68 @@ void check_return(Pose current, const Step& interrupted, double speed, bool repe
 
 int main(int argc, char**) {
   using namespace so101;
+  Pose resting{rad(-0.5), rad(-82.9), rad(89.9), rad(45.7), rad(-0.3), rad(-9)};
+  Settings park;
+  park.home_only = true;
+  const Pose measured{rad(-5.187), rad(-104.44), rad(96.396), rad(76.615), rad(-2.681), rad(10.044)};
+  Settings hover_start;
+  hover_start.hover = true;
+  for (auto start : {measured, reference_estimate(returned_ticks)}) {
+    for (auto settings : {park, hover_start, Settings{}}) {
+      auto departure = depart_from_rest(start, settings);
+      require(departure.size() >= 2 && departure[1].to == seated, "Must visit home first");
+      require(!settings.home_only || departure.size() == 2, "Unexpected motion after home");
+      const auto& first = departure.front();
+      require(first.from == start && first.to == departure[1].from, "Departure discontinuity");
+      Pose last = start;
+      const double dt = first.seconds / 100;
+      for (int k = 1; k <= 100; ++k) {
+        auto q = first.sample(k * dt);
+        validate(q);
+        for (int j : {0, 4, 5})
+          require(q[j] == start[j], "Pan, roll or jaw moved near table");
+        require(q[1] >= last[1] && q[2] <= last[2] && q[3] <= last[3], "Reversed departure");
+        for (int j : {1, 2, 3})
+          require(std::abs(q[j] - last[j]) <= dt * rad(8.001), "Fast departure");
+        last = q;
+      }
+      check_return(first.sample(first.seconds / 2), first, settings.speed, true);
+    }
+  }
+  const auto direct = plan(resting, park);
+  require(direct.size() == 1 && direct.front().to == seated, "Home must go directly to seat");
+  require(plan(resting, Settings{}).front().to == seated, "Cycle must align at seated home");
+  try {
+    Step extension{"extension", 1, seated, Pose{}, 0, 0};
+    extension.sample(1);
+    return 1;
+  } catch (const std::runtime_error&) {
+  }
+  for (double pan : {-10., -5., 0., 10.}) {
+    for (double roll : {-95., 0., 84., 95.}) {
+      Pose start = folded_entry;
+      start[0] = rad(pan);
+      start[4] = rad(roll);
+      auto path = plan(start, park);
+      require(path.size() == 2 && path.back().to == seated, "Rest must finish at home");
+      require(path.front().to[0] == start[0] && path.front().to[4] == start[4],
+              "Pan or roll moved before clearance");
+    }
+  }
+  bool blocked = false;
+  try {
+    plan(passive_rest, park);
+  } catch (const std::runtime_error&) {
+    blocked = true;
+  }
+  require(blocked, "Passive stop must not become a powered start");
   Settings run;
   Settings hover;
   hover.hover = true;
   Settings home;
   home.home_only = true;
   for (auto s : {run, hover, home}) {
-    Pose last = s.home_only ? Pose{} : seated;
+    Pose last = folded_entry;
     bool turned = false;
     for (const auto& step : plan(last, s)) {
       const double dt = step.seconds / 300;
@@ -83,7 +139,7 @@ int main(int argc, char**) {
   try {
     Settings wrong;
     wrong.height_trim = -0.030;
-    plan(Pose{}, wrong);
+    plan(seated, wrong);
   } catch (const std::runtime_error&) {
     return 0;
   }

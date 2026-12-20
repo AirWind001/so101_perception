@@ -11,6 +11,8 @@
 #include <iostream>
 
 #include "so101_pick_place/motion.hpp"
+#include "so101_pick_place/seated_check.hpp"
+#include <sdf/Element.hh>
 
 namespace so101 {
 namespace sim = gz::sim;
@@ -21,11 +23,35 @@ class PickPlace final : public sim::System,
                         public sim::ISystemConfigure,
                         public sim::ISystemPreUpdate {
  public:
-  void Configure(const sim::Entity& entity, const std::shared_ptr<const sdf::Element>&,
+  void Configure(const sim::Entity& entity, const std::shared_ptr<const sdf::Element>& config,
                  sim::EntityComponentManager&, sim::EventManager&) override {
     world_ = entity;
-    goal_ = seated;
-    path_ = plan(seated, Settings{});
+    round_trip_ = config->HasElement("home_back") && config->Get<bool>("home_back");
+    if (round_trip_) {
+      // Only Gazebo reverses all the way back to the passive stop.
+      initial_ = reference_estimate(returned_ticks);
+      goal_ = initial_;
+      Settings settings;
+      settings.home_only = true;
+      settings.speed = 0.45;
+      path_ = depart_from_rest(initial_, settings);
+      // Closing fully at the lower joint stop can lock the simulated jaw.
+      // Keep the empty jaw two degrees inside the limit during this reversal.
+      check_home_ = seated;
+      check_home_[5] = rad(-8);
+      path_.back().to = check_home_;
+      const auto outbound = path_;
+      path_.push_back({"verify home", 1.0, check_home_, check_home_, 0, 0, 0, true, false});
+      for (auto it = outbound.rbegin(); it != outbound.rend(); ++it)
+        path_.push_back({"reverse " + it->name, it->seconds, it->to, it->from,
+                         0, 0, 0, true, false});
+      return;
+    }
+    goal_ = passive_rest;
+    path_ = plan(folded_entry, Settings{});
+    // The original closed-jaw record is below the hardware jaw minimum.
+    path_.insert(path_.begin(), Step{"leave passive rest", 2.5, passive_rest, folded_entry,
+                                     0, 0, 0, true, false});
   }
 
   void PreUpdate(const sim::UpdateInfo& info, sim::EntityComponentManager& ecm) override {
@@ -43,7 +69,7 @@ class PickPlace final : public sim::System,
         ids_[i] = robot.JointByName(ecm, names[i]);
         if (!ids_[i])
           return fail("Missing SO-101 joint");
-        sim::Joint(ids_[i]).ResetPosition(ecm, {seated[i]});
+        sim::Joint(ids_[i]).ResetPosition(ecm, {initial_[i]});
         sim::Joint(ids_[i]).EnablePositionCheck(ecm);
       }
       ready_ = true;
@@ -69,6 +95,14 @@ class PickPlace final : public sim::System,
       elapsed_ += dt;
       goal_ = step.sample(elapsed_);
       if (elapsed_ >= step.seconds) {
+        if (round_trip_ && step.name == "verify home") {
+          for (size_t i = 0; i < 6; ++i)
+            if (std::abs(measured[i] - check_home_[i]) > rad(1)) {
+              stop(ecm);
+              return fail("Did not reach home");
+            }
+          std::cout << "[SO101] Verified home" << std::endl;
+        }
         // Only attach a cube actually inside the closed jaws.
         if (step.name == "grasp dwell") {
           const auto grip = sim::worldPose(jaw_, ecm);
@@ -92,6 +126,18 @@ class PickPlace final : public sim::System,
         ++index_;
       }
     } else if (!reported_ && (elapsed_ += dt) >= 0.4) {
+      if (round_trip_) {
+        for (size_t i = 0; i < 6; ++i)
+          std::cout << "[SO101] " << names[i] << " goal " << deg(goal_[i]) << " measured "
+                    << deg(measured[i]) << " expected " << deg(initial_[i]) << std::endl;
+        stop(ecm);
+        reported_ = true;
+        for (size_t i = 0; i < 6; ++i)
+          if (std::abs(measured[i] - initial_[i]) > rad(1))
+            return fail("Did not return to recorded rest");
+        std::cout << "[SO101] PASS: recorded rest to home and back" << std::endl;
+        return;
+      }
       for (size_t i = 0; i < 6; ++i) {
         if (std::abs(measured[i] - seated[i]) > rad(1)) {
           stop(ecm);
@@ -130,6 +176,9 @@ class PickPlace final : public sim::System,
   std::array<sim::Entity, 6> ids_{};
   std::vector<Step> path_;
   Pose goal_{};
+  Pose initial_ = passive_rest;
+  Pose check_home_ = seated;
+  bool round_trip_ = false;
   size_t index_ = 0;
   double elapsed_ = 0, peak_ = 0;
   bool ready_ = false, failed_ = false, reported_ = false;

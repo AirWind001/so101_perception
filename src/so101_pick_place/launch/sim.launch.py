@@ -14,10 +14,10 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
 
-def make_world(share, directory):
+def make_world(share, directory, home_back=False):
     description = share / "urdf/so101_new_calib.urdf"
     source = ET.parse(description).getroot()
-    ros_urdf = description.read_text().replace(
+    ros_urdf = ET.tostring(source, encoding="unicode").replace(
         'filename="assets/', 'filename="package://so101_pick_place/urdf/assets/'
     )
     ros_urdf = ros_urdf.replace(
@@ -34,6 +34,9 @@ def make_world(share, directory):
     world = ET.parse(share / "worlds/table.sdf")
     scene = world.find("world")
     scene.remove(scene.find("include"))
+    if home_back:
+        plugin = scene.find("plugin[@name='so101::PickPlace']")
+        ET.SubElement(plugin, "home_back").text = "true"
 
     # Resolve absolute mesh URIs before libsdformat processes the URDF.
     for mesh in source.iter("mesh"):
@@ -87,7 +90,8 @@ def start(context, temp):
     library = Path(get_package_prefix(package)) / "lib" / package
     if not (library / "libsim_pick_place.so").is_file():
         raise RuntimeError("Build with -DBUILD_SIM=ON to enable Gazebo")
-    world, robot = make_world(share, Path(temp.name))
+    home_back = LaunchConfiguration("home_back").perform(context) == "true"
+    world, robot = make_world(share, Path(temp.name), home_back)
     plugins = os.pathsep.join(
         filter(None, [str(library), os.getenv("GZ_SIM_SYSTEM_PLUGIN_PATH")])
     )
@@ -97,7 +101,7 @@ def start(context, temp):
     if LaunchConfiguration("paused").perform(context) == "false":
         cmd += ["-r"]
     if LaunchConfiguration("auto_exit").perform(context) == "true":
-        cmd += ["--iterations", "26000"]
+        cmd += ["--iterations", "17500" if home_back else "30000"]
     cmd += [str(world)]
     return [
         Node(
@@ -131,6 +135,7 @@ def generate_launch_description():
     folder = tempfile.TemporaryDirectory(prefix="so101_")
     return LaunchDescription(
         [
+            DeclareLaunchArgument("home_back", default_value="false", choices=["true", "false"]),
             DeclareLaunchArgument("gui", default_value="false", choices=["true", "false"]),
             DeclareLaunchArgument("paused", default_value="true", choices=["true", "false"]),
             DeclareLaunchArgument(

@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "so101_pick_place/feetech.hpp"
+#include "so101_pick_place/seated_check.hpp"
 
 namespace so101 {
 using namespace std::chrono_literals;
@@ -83,11 +84,46 @@ class Keys {
   termios old_{};
 };
 
+// Match unmodified motor calibration and the folded encoder pattern.
+bool matches_rest(const Calibration& cal, const Ticks& ticks) {
+  constexpr Ticks offsets{-1812, -897, -1825, -1587, -368, 645};
+  constexpr Ticks minimum{736, 842, 897, 832, 0, 2041};
+  constexpr Ticks maximum{3456, 3240, 3096, 3143, 4095, 3488};
+  for (size_t i = 0; i < ticks.size(); ++i) {
+    if (cal[i].offset != offsets[i] || cal[i].min_tick != minimum[i] ||
+        cal[i].max_tick != maximum[i])
+      return false;
+    if (ticks[i] < (i == 5 ? rest_ticks[i] : minimum[i]) || ticks[i] > maximum[i])
+      return false;
+    // Pan and roll are absolute windows around the commanded home.
+    const double delta = (ticks[i] - rest_ticks[i]) * 360.0 / 4095;
+    if (i == 0 || i == 4) {
+      const double center = (minimum[i] + maximum[i]) / 2.0;
+      if (std::abs((ticks[i] - center) * 360.0 / 4095) > start_limit(i, 0))
+        return false;
+    } else if (std::abs(delta) > (i == 5 ? 25.0 : i == 3 ? 6.0 : 3.0)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// The wider diagnostic window also covers a previously observed jaw reading
+// below EEPROM minimum. Never use that reading to arm or write a goal.
+bool departure_allowed(const Calibration& cal, const Ticks& ticks) {
+  if (!matches_rest(cal, ticks) || ticks[5] < cal[5].min_tick)
+    return false;
+  // Around the two observed stable rests. Limit the wrist bend while low.
+  return ticks[1] >= 848 && ticks[1] <= 870 && ticks[2] >= 3075 &&
+         ticks[2] <= 3095 && ticks[3] >= 2825 && ticks[3] <= 2896;
+}
+
 void run(rclcpp::Node& node) {
   const auto log = node.get_logger();
   const auto mode = node.declare_parameter<std::string>("mode", "check");
-  if (mode != "home" && mode != "check" && mode != "hover" && mode != "run" && mode != "release") {
-    throw std::runtime_error("mode must be check, home, hover, run or release");
+  const auto file = node.declare_parameter<std::string>("seated_file", "");
+  if (mode != "capture" && mode != "home" && mode != "check" && mode != "hover" && mode != "run" && mode != "release") {
+    throw std::runtime_error("mode must be check, capture, home, hover, run or release");
   }
   const auto filename = node.declare_parameter<std::string>("calibration", "");
   const auto port = node.declare_parameter<std::string>("port", "/dev/ttyACM0");
@@ -108,37 +144,52 @@ void run(rclcpp::Node& node) {
     RCLCPP_INFO(log, "Torque disabled. Keep the arm supported.");
     return;
   }
+  const auto first = bus.diagnostic_feedback();
+  const bool natural = matches_rest(cal, first);
+  if (natural) {
+    const auto& initial = first;
+    for (int k = 0; k < 10; ++k) {
+      std::this_thread::sleep_for(50ms);
+      const auto next = bus.diagnostic_feedback();
+      if (!matches_rest(cal, next))
+        throw std::runtime_error("Left the natural rest window");
+      for (size_t i = 0; i < next.size(); ++i)
+        if (std::abs(next[i] - initial[i]) > 5)
+          throw std::runtime_error("Unstable rest reading");
+    }
+    const auto estimated = reference_estimate(initial);
+    for (size_t i = 0; i < initial.size(); ++i) {
+      const double raw = (initial[i] - cal[i].zero) * 360.0 / 4095;
+      const double estimate = deg(estimated[i]);
+      RCLCPP_INFO(log, "%s rest ticks=%d calibrated=[%d,%d] encoder_deg=%.2f rest_estimate_deg=%.2f",
+                  names[i], initial[i], cal[i].min_tick, cal[i].max_tick, raw, estimate);
+    }
+    RCLCPP_INFO(log, "Natural rest recognized. Seated check passed.");
+    if (!departure_allowed(cal, first)) {
+      if (mode == "check") {
+        RCLCPP_WARN(log, "Diagnostic only. Outside departure window or calibrated jaw range. "
+                         "No torque or goal writes.");
+        return;
+      }
+      throw std::runtime_error("Outside departure window or calibrated jaw range");
+    }
+    for (double value : trim)
+      if (value != 0.0)
+        throw std::runtime_error("Recorded rest requires the original encoder trim");
+    if (mode == "capture") {
+      RCLCPP_INFO(log, "Built-in rest already recognized. No taught file or motor writes needed.");
+      return;
+    }
+  }
   auto publisher = node.create_publisher<State>("joint_states", 10);
   auto read = [&]() {
-    // auto q = decode(cal, bus.feedback(cal));
-const auto ticks = bus.feedback(cal);
-auto q = decode(cal, ticks);
-
-if (mode == "check") {
-  RCLCPP_INFO(log, "========== SO-101 DIAGNOSTICS ==========");
-
-  for (size_t i = 0; i < q.size(); ++i) {
-    const bool valid =
-        std::isfinite(q[i]) &&
-        q[i] >= lower[i] &&
-        q[i] <= upper[i];
-
-    RCLCPP_INFO(
-        log,
-        "%-16s ticks=%4d zero=%7.2f angle=%8.3f "
-        "limits=[%8.3f, %8.3f] seated=%8.3f %s",
-        names[i],
-        ticks[i],
-        cal[i].zero,
-        deg(q[i]),
-        deg(lower[i]),
-        deg(upper[i]),
-        deg(seated[i]),
-        valid ? "OK" : "OUT OF RANGE");
-  }
-
-  RCLCPP_INFO(log, "========================================");
-} 
+    const auto ticks = bus.feedback(cal);
+    auto q = decode(cal, ticks);
+    if (mode == "check" || mode == "capture") {
+      for (size_t i = 0; i < q.size(); ++i)
+        RCLCPP_INFO(log, "%-16s ticks=%4d angle=%8.3f limits=[%8.3f,%8.3f] home=%8.3f",
+                    names[i], ticks[i], deg(q[i]), deg(lower[i]), deg(upper[i]), deg(seated[i]));
+    }
     if (q[5] < lower[5] && q[5] > lower[5] - rad(0.05))
       q[5] = lower[5];
     validate(q);
@@ -152,22 +203,24 @@ if (mode == "check") {
   auto start = read();
   RCLCPP_INFO(log, "Measured degrees [pan lift elbow flex roll jaw]%s", angles(start).c_str());
 
-  auto near = [&](const Pose& expected, double degrees,
-                  double roll_degrees) {
-    for (size_t i = 0; i < 5; ++i) {
-      const double tolerance = (i == 4) ? roll_degrees : degrees;
-      if (std::abs(start[1] - expected[1]) > rad(tolerance))
-        return false;
+  if (mode == "capture") {
+    require_near(start, seated, 8);
+    for (int k = 0; k < 10; ++k) {
+      std::this_thread::sleep_for(50ms);
+      const auto sample = decode(cal, bus.feedback(cal));
+      require_near(sample, seated, 8);
+      for (size_t i = 0; i < 6; ++i)
+        if (std::abs(sample[i] - start[i]) > rad(0.5))
+          throw std::runtime_error("Arm moved during capture. Reference unchanged.");
     }
-
-    return true;
-  };
-
-  if (!near(Pose{}, 8, 45) && !near(seated, 3, 3)) {
-    throw std::runtime_error(
-        "Start near neutral (+/-8 deg, wrist roll +/-45 deg)"
-        "or seated (+/-3 deg) with empty jaws. No writes sent");
+    save_start(start, file);
+    RCLCPP_INFO(log, "Saved seated reference to %s. No torque or goal writes.", file.c_str());
+    return;
   }
+  if (!natural)
+    check_start(start, file);
+  else if (!departure_allowed(cal, encode(cal, start)))
+    throw std::runtime_error("Left departure window before preflight");
 
   auto preflight = [&](const std::vector<Step>& path) {
     for (const auto& step : path) {
@@ -177,7 +230,7 @@ if (mode == "check") {
       RCLCPP_INFO(log, "%s -> deg%s", step.name.c_str(), angles(step.to).c_str());
     }
   };
-  auto path = plan(start, settings);
+  auto path = natural ? depart_from_rest(start, settings) : plan(start, settings);
   preflight(path);
   if (mode == "check") {
     RCLCPP_INFO(log, "Read-only checks passed. No torque or goal writes.");
@@ -199,9 +252,23 @@ if (mode == "check") {
   }
   const auto initial = bus.feedback(cal);
   const auto now = decode(cal, initial);
+  if (natural) {
+    if (!departure_allowed(cal, initial))
+      throw std::runtime_error("Left departure window during countdown");
+  } else {
+    check_start(now, file);
+  }
   for (size_t i = 0; i < 6; ++i) {
     if (std::abs(now[i] - start[i]) > rad(1.5))
       throw std::runtime_error("Arm moved during countdown");
+  }
+  if (natural) {
+    // Rebase on the last measured state. Never replay a stale first sample
+    // toward a stop if the unsupported arm settled during the countdown.
+    path = depart_from_rest(now, settings);
+    preflight(path);
+    if (bus.feedback(cal) != initial)
+      throw std::runtime_error("Arm changed during final rest preflight");
   }
   if (stopped())
     return;
@@ -267,7 +334,8 @@ if (mode == "check") {
       if (settled)
         return true;
       if (Clock::now() > deadline)
-        throw std::runtime_error("Could not settle after " + step.name);
+        throw std::runtime_error("Could not settle after " + step.name +
+                                 ". Measured deg" + angles(q) + " target deg" + angles(goal));
       if (stopped(15))
         return false;
     }

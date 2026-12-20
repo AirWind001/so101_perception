@@ -4,7 +4,9 @@ The SO-101 follower description and all STL meshes under urdf/ are from
 TheRobotStudio/SO-ARM100, Simulation/SO101, Apache License 2.0.
 https://github.com/TheRobotStudio/SO-ARM100/tree/141aea7bcac2744d92998e30268c413202a56f96/Simulation/SO101
 
-The upstream file is so101_new_calib.urdf. Local whitespace is normalized
+The upstream file is so101_new_calib.urdf. The local shoulder_lift lower limit
+was changed from -1.74533 to -1.885 radians for the recorded rest.
+Local whitespace is normalized
 to LF with a final newline. Runtime launch code resolves mesh paths and
 adds simulation-specific elements without editing the installed model.
 The upstream license is included as LICENSE.

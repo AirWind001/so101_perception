@@ -16,7 +16,7 @@ import time
 NAMES = ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper")
 
 
-def trial(exe, mode, fault=None, launch=False, keys=None):
+def trial(exe, mode, fault=None, launch=False, keys=None, taught=False):
     master, slave = pty.openpty()
     keyboard, terminal = pty.openpty()
     saved = termios.tcgetattr(terminal)
@@ -45,12 +45,42 @@ def trial(exe, mode, fault=None, launch=False, keys=None):
         struct.pack_into("<HH", b, 9, lo, hi)
         struct.pack_into("<H", b, 31, 2048 + (33 if fault == "offset" else 32))
         struct.pack_into("<H", b, 48, 500)
-        struct.pack_into("<H", b, 56, 2048 if motor < 6 else 1570)
+        struct.pack_into("<H", b, 56, [2048, 1024, 3015, 2617, 2048, 1200][motor - 1])
+        if mode == "capture" or taught:
+            struct.pack_into("<H", b, 56, [2042, 1105, 3071, 2568, 2044, 1211][motor - 1])
+        if fault == "roll" and motor == 5:
+            struct.pack_into("<H", b, 56, 3300)
+        if fault == "pan" and motor == 1:
+            struct.pack_into("<H", b, 56, 2250)
+        if fault == "neutral" and motor < 6:
+            struct.pack_into("<H", b, 56, 2048)
+        if fault in ("rest", "rest_home", "below_rest", "rest_centered", "returned", "returned_home", "shift", "bent", "wide"):
+            lo, hi, offset, tick = [
+                (736, 3456, -1812, 2036), (842, 3240, -897, 853),
+                (897, 3096, -1825, 3092), (832, 3143, -1587, 2896),
+                (0, 4095, -368, 3004), (2041, 3488, 645, 2038)
+            ][motor-1]
+            if fault in ("returned", "returned_home", "shift", "bent", "wide"):
+                tick = (2037, 853, 3093, 2859, 2017, 2269)[motor-1]
+                if fault == "bent" and motor == 4:
+                    tick = 2740
+                if fault == "wide" and motor == 6:
+                    tick = 2440
+            if fault == "rest_centered" and motor in (1, 5):
+                tick = (lo + hi) // 2
+            if fault == "below_rest" and motor == 6:
+                tick -= 1
+            cal[name].update(range_min=lo, range_max=hi, homing_offset=offset)
+            struct.pack_into("<HH", b, 9, lo, hi)
+            struct.pack_into("<H", b, 31, 2048-offset if offset < 0 else offset)
+            struct.pack_into("<H", b, 56, tick)
         b[63] = 65 if fault == "hot" else 30
         b[40] = int(mode == "release")
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "follower.json"
         path.write_text(json.dumps(cal))
+        if taught:
+            (Path(tmp) / "seat.txt").write_text("-0.5 -82.9 89.9 45.7 -0.3 -9")
         port = os.ttyname(slave)
         if launch:
             cmd = [
@@ -61,6 +91,7 @@ def trial(exe, mode, fault=None, launch=False, keys=None):
                 f"calibration:={path}",
                 f"port:={port}",
                 f"mode:={mode}",
+                f"seated_file:={tmp}/seat.txt",
             ]
         else:
             cmd = [
@@ -74,6 +105,8 @@ def trial(exe, mode, fault=None, launch=False, keys=None):
                 f"mode:={mode}",
                 "-p",
                 "speed:=1.0",
+                "-p",
+                f"seated_file:={tmp}/seat.txt",
             ]
         with tempfile.TemporaryFile() as output:
             proc = subprocess.Popen(
@@ -110,6 +143,8 @@ def trial(exe, mode, fault=None, launch=False, keys=None):
                         assert packet[:2] == b"\xff\xff" and sum(packet[2:]) & 255 == 255
                         motor, _, opcode, address, size = packet[2:7]
                         if opcode == 2:
+                            if fault == "shift" and motor == 2 and address == 40 and time.monotonic()-start > 2:
+                                struct.pack_into("<H", registers[2], 56, 843)
                             if fault == "lost_torque" and len(goals) >= 5:
                                 registers[1][40] = 0
                             if fault == "goal" and len(goals) >= 5:
@@ -164,6 +199,29 @@ def trial(exe, mode, fault=None, launch=False, keys=None):
             if keys == "no_tty":
                 assert proc.returncode != 0 and not writes and "foreground terminal" in log, log
                 return
+            if fault == "shift":
+                assert not writes and proc.returncode != 0 and "during countdown" in log, log
+                return
+            if fault == "returned_home":
+                assert proc.returncode == 0 and "Cycle complete" in log, log
+                assert goals[0] == [2037, 853, 3093, 2859, 2017, 2269], goals[0]
+                assert goals[-1] == [2096, 1017, 2963, 2556, 2048, 2041], goals[-1]
+                assert len(goals) > 100
+                for prev, cur in zip(goals, goals[1:]):
+                    assert cur[1] >= prev[1] and cur[2] <= prev[2] and cur[3] <= prev[3]
+                    if cur[1:4] != goals[-1][1:4]:
+                        assert cur[0] == goals[0][0] and cur[4:] == goals[0][4:]
+                return
+            if fault == "returned":
+                assert not writes and proc.returncode == 0 and "Read-only checks passed" in log, log
+                assert "rest_estimate_deg=7.48" in log and "rest_estimate_deg=7.52" in log, log
+                return
+            if fault in ("rest", "rest_centered"):
+                assert not writes and proc.returncode == 0 and "Natural rest recognized" in log, log
+                assert "Read-only checks passed" not in log, log
+                assert "encoder_deg=-104.44 rest_estimate_deg=-107.79" in log, log
+                assert "encoder_deg=-10.26 rest_estimate_deg=-10.00" in log, log
+                return
             assert (proc.returncode == 0) == (fault is None), log
             if keys == "cancel":
                 assert stops and not writes and "Cancelled before torque" in log, log
@@ -183,6 +241,9 @@ def trial(exe, mode, fault=None, launch=False, keys=None):
                 assert len(goals) == 5 and "Goal readback mismatch" in log, log
             elif fault == "lost_torque":
                 assert len(goals) == 5 and "Lost torque" in log, log
+            elif mode == "capture" and not fault:
+                assert not writes and len((Path(tmp) / "seat.txt").read_text().split()) == 6, log
+                assert -83.1 < float((Path(tmp) / "seat.txt").read_text().split()[1]) < -82.7
             elif mode == "check" or fault:
                 assert not writes, log
                 if not fault:
@@ -216,7 +277,18 @@ if __name__ == "__main__":
         trial(sys.argv[1], "run", keys="abort")
     else:
         trial(sys.argv[1], "check")
-        for error in ("offset", "checksum", "short_range", "hot", "lost_torque", "goal"):
+        for case in ("returned", "bent", "wide"):
+            trial(sys.argv[1], "check", case)
+        trial(sys.argv[1], "home", "shift")
+        trial(sys.argv[1], "home", "returned_home")
+        trial(sys.argv[1], "check", "rest")
+        trial(sys.argv[1], "check", "rest_centered")
+        trial(sys.argv[1], "check", "below_rest")
+        trial(sys.argv[1], "home", "rest_home")
+        trial(sys.argv[1], "capture")
+        trial(sys.argv[1], "check", taught=True)
+        trial(sys.argv[1], "capture", "neutral")
+        for error in ("pan", "roll", "neutral", "offset", "checksum", "short_range", "hot", "lost_torque", "goal"):
             trial(sys.argv[1], "run", error)
         trial(sys.argv[1], "release")
         trial(sys.argv[1], "run")

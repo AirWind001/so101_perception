@@ -32,6 +32,8 @@ class Bus {
 
   void inspect(const Calibration& cal);
   Ticks feedback(const Calibration& cal);
+  // Raw diagnostic readings must never be passed to arm() or command().
+  Ticks diagnostic_feedback();
   void arm(const Calibration& cal, const Ticks& initial);
   void release();
   void command(const Ticks& ticks);

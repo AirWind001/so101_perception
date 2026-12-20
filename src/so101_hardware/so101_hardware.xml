@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+
+<library path="so101_hardware">
+
+  <class
+    name="so101_hardware/SO101Hardware"
+    type="so101_hardware::SO101Hardware"
+    base_class_type="hardware_interface::SystemInterface">
+
+    <description>
+      Read-only Feetech STS3215 hardware interface
+      for the SO-101 robot.
+    </description>
+
+  </class>
+
+</library>

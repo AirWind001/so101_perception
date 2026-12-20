@@ -59,6 +59,8 @@ lines = subprocess.check_output([sys.argv[1], "--dump"], text=True).splitlines()
 for line in lines:
     step, *angles = line.rsplit(" ", 6)
     q = tuple(map(float, angles))
+    if step == "fold before centering":
+        assert abs(q[0] + 0.09206) < 0.0001 and abs(q[4] - 1.54287) < 0.0001
     for angle, joint in zip(q, joints):
         limits = joint.find("limit")
         assert float(limits.get("lower")) <= angle <= float(limits.get("upper"))

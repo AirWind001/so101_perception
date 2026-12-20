@@ -70,6 +70,7 @@ def start(context, share):
                 {
                     "mode": ParameterValue(arg("mode"), value_type=str),
                     "calibration": ParameterValue(str(calibration), value_type=str),
+                    "seated_file": ParameterValue(arg("seated_file"), value_type=str),
                     "port": ParameterValue(arg("port"), value_type=str),
                 },
             ],
@@ -86,9 +87,12 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 "mode",
                 default_value="check",
-                choices=["check", "home", "hover", "run", "release"],
+                choices=["check", "capture", "home", "hover", "run", "release"],
             ),
             DeclareLaunchArgument("calibration", default_value=""),
+            DeclareLaunchArgument(
+                "seated_file", default_value=str(Path.home() / ".config/so101/seated.txt")
+            ),
             DeclareLaunchArgument("port", default_value="/dev/ttyACM0"),
             DeclareLaunchArgument("config", default_value=str(share / "config/real.yaml")),
             OpaqueFunction(function=start, args=[share]),

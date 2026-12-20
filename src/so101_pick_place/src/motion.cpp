@@ -1,5 +1,7 @@
 #include "so101_pick_place/motion.hpp"
 
+#include "so101_pick_place/seated_check.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -73,6 +75,37 @@ Pose raised(const Pose& q, double dz) {
 }
 }  // namespace
 
+namespace {
+Pose clear_rest(const Pose& q) {
+  Pose clear = q;
+  for (size_t i = 1; i <= 3; ++i)
+    clear[i] = seated[i];
+  return clear;
+}
+}  // namespace
+
+std::vector<Step> depart_from_rest(const Pose& start, const Settings& settings) {
+  validate(start);
+  if (start[1] >= rad(-100) || start[2] < rad(85) || start[3] < rad(60) ||
+      start[3] > rad(82) || std::abs(start[0]) > rad(12) || std::abs(start[4]) > rad(100))
+    throw std::runtime_error("Outside folded departure window");
+  // Reuse settings validation and the exact home-to-task trajectory.
+  auto path = plan(seated, settings);
+  const Pose clear = clear_rest(start);
+  const auto duration = [&](const Pose& a, const Pose& b, double speed) {
+    double seconds = 2.4;
+    const double rate = rad(std::min(speed, 32.0 * settings.speed));
+    for (size_t i = 0; i < a.size(); ++i)
+      seconds = std::max(seconds, 1.875 * std::abs(b[i] - a[i]) / rate);
+    return seconds;
+  };
+  path.front() = Step{"center at home", duration(clear, seated, 12), clear, seated,
+                      0, 0, 0, true, false};
+  path.insert(path.begin(), Step{"leave natural rest", duration(start, clear, 8),
+                                 start, clear, 0, 0, 0, true, false, true});
+  return path;
+}
+
 std::vector<Step> recovery(const Pose& held, const Step& interrupted, double speed) {
   validate(held);
   if (!(speed >= 0.2 && speed <= 1))
@@ -96,6 +129,12 @@ std::vector<Step> recovery(const Pose& held, const Step& interrupted, double spe
     result.push_back({label, seconds, q, end, 0, 0, rise, parking, interrupted.possible_load});
     q = end;
   };
+  // A stop on the first fold must not rotate a low wrist on H, even on a
+  // second stop during recovery.
+  if (interrupted.leaving_rest) {
+    add("recovery clear rest", clear_rest(q), 0, true);
+    result.back().leaving_rest = true;
+  }
   const double dz = wrist_clear - 0.0611 - rollHeight(q);
   if (!interrupted.parking && dz > 0) {
     if (dz > 0.065 || std::abs(q[1] + q[2] + q[3] - pi / 2) > rad(22))
@@ -107,7 +146,8 @@ std::vector<Step> recovery(const Pose& held, const Step& interrupted, double spe
     turned[0] = home[0];
     add("recovery pan", turned);
   }
-  if (interrupted.parking && std::abs(q[5] - home[5]) < rad(0.15) && q[1] < ready[1]) {
+  if (interrupted.parking && (q[1] < rad(-80) ||
+                              (std::abs(q[5] - home[5]) < rad(0.15) && q[1] < ready[1]))) {
     add("recovery sit", home, 0, true);
   } else {
     add("recovery ready", high, 0, interrupted.parking);
@@ -136,20 +176,25 @@ std::vector<Step> recovery(const Pose& held, const Step& interrupted, double spe
 Pose Step::sample(double elapsed) const {
   const double t = std::clamp(elapsed / seconds, 0.0, 1.0);
   const double f = t * t * t * (10 + t * (-15 + 6 * t));
-  if (rise > 0)
-    return raised(from, f * rise);
-  if (from_height != to_height) {
-    return vertical(from[0], from_height + f * (to_height - from_height), from[5]);
-  }
   Pose q{};
-  for (size_t i = 0; i < q.size(); ++i) {
-    q[i] = from[i] + f * (to[i] - from[i]);
+  if (rise > 0) {
+    q = raised(from, f * rise);
+  } else if (from_height != to_height) {
+    q = vertical(from[0], from_height + f * (to_height - from_height), from[5]);
+  } else {
+    for (size_t i = 0; i < q.size(); ++i)
+      q[i] = from[i] + f * (to[i] - from[i]);
   }
+  // In this URDF the physical bend is upper_offset - lower_offset + elbow.
+  // Stay on the folded side of encoder zero, including during recovery.
+  if (q[2] <= 0)
+    throw std::runtime_error("Trajectory would extend the elbow too far");
   return q;
 }
 
 std::vector<Step> plan(const Pose& start, const Settings& s) {
-  validate(start);
+  const bool resting = start[3] > rad(65);
+  require_near(start, resting ? folded_entry : seated, resting ? 1.5 : 8);
   if (!(s.speed >= 0.2 && s.speed <= 1 && std::abs(s.height_trim) <= 0.003 && s.grip >= rad(3) &&
         s.grip <= rad(10))) {
     throw std::runtime_error("Check speed [0.2,1], height trim [+/-3 mm] and grip [3,10 deg]");
@@ -171,33 +216,46 @@ std::vector<Step> plan(const Pose& start, const Settings& s) {
   };
   const double down = s.hover ? 0.030 : s.height_trim;
   const double closed = s.hover ? open_jaw : s.grip;
-  if (s.home_only && start[1] < rad(-80)) {
-    // A home request from the seated start window stays near the seat.
-    add("sit", 2.4, seated);
-    return path;
+  // The follower can report a small repeatable elbow offset while already
+  // holding the folded pose. Avoid a tiny correction and settling timeout.
+  // Start the established upward transition from the measured folded state.
+  const bool folded_start = !s.home_only && !resting &&
+                            std::abs(start[1] - seated[1]) <= rad(8) &&
+                            std::abs(start[2] - seated[2]) <= rad(8) &&
+                            std::abs(start[3] - seated[3]) <= rad(8);
+  // Clear the table without sweeping the pan or twisting a low gripper.
+  if (!folded_start && (resting || std::abs(start[4]) > rad(10) ||
+                        std::abs(start[0]) > rad(3))) {
+    Pose clear = seated;
+    clear[0] = start[0];
+    clear[4] = start[4];
+    clear[5] = start[5];
+    add("fold before centering", 3.0, clear);
   }
+  if (!folded_start)
+    add(s.home_only ? "sit" : "align seated", 2.4, seated);
+  if (s.home_only)
+    return path;
   Pose high = ready;
-  high[5] = start[5];
+  high[5] = folded_start ? start[5] : seated[5];
   add("raise to ready", 4.0, high);
   parking = false;
-  if (!s.home_only) {
-    add("open at ready", 2.4, ready);
-    add("approach", 5.0, vertical(0, travel, open_jaw));
-    add("descend", 2.7, vertical(0, down, open_jaw), down);
-    possible_load = !s.hover;
-    add("close", 1.6, vertical(0, down, closed), down);
-    add("grasp dwell", 0.45, q, down);
-    add("lift", 2.7, vertical(0, travel, closed));
-    add("turn right", 2.5, vertical(right, travel, closed));
-    add("lower", 2.7, vertical(right, down, closed), down);
-    add("open", 1.5, vertical(right, down, open_jaw), down);
-    possible_load = false;
-    add("release dwell", 0.4, q, down);
-    add("withdraw", 2.7, vertical(right, travel, open_jaw));
-    add("turn back", 2.5, vertical(0, travel, open_jaw));
-    add("return to ready", 5.0, ready);
-  }
-  high[5] = seated[5];
+  add("open at ready", 2.4, ready);
+  add("approach", 5.0, vertical(0, travel, open_jaw));
+  add("descend", 2.7, vertical(0, down, open_jaw), down);
+  possible_load = !s.hover;
+  add("close", 1.6, vertical(0, down, closed), down);
+  add("grasp dwell", 0.45, q, down);
+  add("lift", 2.7, vertical(0, travel, closed));
+  add("turn right", 2.5, vertical(right, travel, closed));
+  add("lower", 2.7, vertical(right, down, closed), down);
+  add("open", 1.5, vertical(right, down, open_jaw), down);
+  possible_load = false;
+  add("release dwell", 0.4, q, down);
+  add("withdraw", 2.7, vertical(right, travel, open_jaw));
+  add("turn back", 2.5, vertical(0, travel, open_jaw));
+  add("return to ready", 5.0, ready);
+  high[5] = folded_start ? start[5] : seated[5];
   add("close empty jaw", 2.4, high);
   parking = true;
   add("sit", 4.0, seated);

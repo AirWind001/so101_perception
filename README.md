@@ -110,19 +110,19 @@ The single compiler job reduces peak memory use on the Jetson.
 ## 3. Gazebo
 
 ```bash
-ros2 launch so101_pick_place sim.launch.py
+ros2 launch so101_pick_place sim.launch.py gui:=true paused:=false
 ```
 
-The robot starts seated, moves once and finishes seated so you can inspect the cube. Close Gazebo or use
+The robot starts at the estimated natural rest, moves through home and finishes at home so you can inspect the cube. Close Gazebo or use
 Ctrl+C. Relaunch to reset the scene. Use `paused:=true` to start with the play button.
 For a headless run with automatic exit, use
 
 ```bash
-ros2 launch so101_pick_place sim.launch.py gui:=false auto_exit:=true
+ros2 launch so101_pick_place sim.launch.py gui:=false paused:=false auto_exit:=true
 ```
 
 Look for `[SO101] PASS` and the measured peak height and final coordinates. The simulated
-cycle takes about 43 seconds of simulation time. Automatic exit occurs after 52 simulated
+cycle takes about 54 seconds of simulation time. Automatic exit occurs after 60 simulated
 seconds. The ROS bridge publishes `/clock` and `/joint_states`. Inspect the latter from
 a second sourced terminal with `ros2 topic echo /joint_states sensor_msgs/msg/JointState --once`.
 
@@ -140,8 +140,8 @@ The installed URDF retains its collision geometry. The world file is a launch te
 ### Set up the table
 
 Secure the follower on a flat surface. The arm base and cube must sit on the same level.
-Use a lightweight, rigid 25 mm cube. Clear the full sweep, including the extended neutral
-pose, about 400 mm from the base, and the elbow behind the base. Keep the power cutoff within
+Use a lightweight, rigid 25 mm cube. Clear the full sweep,
+including the elbow behind the base. Keep the power cutoff within
 reach. The trajectory assumes an unobstructed table and no attached camera or tools.
 
 Use the included **SO101-table-template.pdf** at actual size on A4 paper. Confirm the
@@ -169,13 +169,8 @@ flex, 4 wrist flex, 5 wrist roll and 6 gripper. Inverted drive modes are rejecte
 1. Close LeRobot, teleoperation and other serial programs. Connect USB and servo power.
    Check access with `ls -l /dev/ttyACM0` and `id -nG`. If required, add your login to
    `dialout` with `sudo usermod -aG dialout "$USER"`, then sign out and back in.
-2. With power off or torque disabled, support the arm near the mid-range zero pose.
-   Point straight ahead, upper arm nearly upright and slightly forward, forearm and
-   wrist roughly horizontal, gripper pointing forward. Start with the first five joints
-   all within ±8° of neutral, or all within ±3° of the seated angles above. Start
-   empty with nothing between the fingers. Never force an energized joint. Use a
-   stable support that stays clear of the swept path. A start outside both windows
-   blocks motion. There is no automatic homing from an unknown position.
+2. With torque disabled, let the arm settle at natural rest or support it near home. Leave the jaws empty. Never force an energized joint. Use a stable
+   support clear of the swept path. Neutral and mid-cycle starts are blocked.
 3. Select the calibration you already created on the Jetson. Find it with
 
 ```bash
@@ -187,8 +182,99 @@ directory, the native launch can find it automatically. Otherwise set the actual
 
 ```bash
 CAL="$HOME/.cache/huggingface/lerobot/calibration/robots/so101_follower/YOUR_ID.json"
+```
+
+### Record and check a seated start
+
+With the correct calibration, the empty arm seated and supported, and the motors
+powered for feedback, run these separately. Omit the calibration argument when
+using automatic discovery.
+
+```bash
+ros2 launch so101_pick_place real.launch.py calibration:="$CAL" mode:=capture
 ros2 launch so101_pick_place real.launch.py calibration:="$CAL" mode:=check
 ```
+
+For an ordinary near-home start, capture reads all six joints for half a second and replaces
+`~/.config/so101/seated.txt` only after a stable reading (within 0.5 degrees).
+Both commands leave torque and motor goals untouched. To change the reference
+path pass `seated_file:=/absolute/path/seated.txt` on every launch. In Docker
+use a persistent bind mount. Recapture after changing calibration or trim.
+
+### Natural rest and commanded home
+
+The two recorded resting positions in pan, lift, elbow, flex, roll and jaw order are
+`2036 853 3092 2896 3004 2038` and `2037 853 3093 2859 2017 2269` ticks.
+The read-only seated check requires matching motor calibration, steady readings
+and the following bounds. Pan and roll stay within 12 and 100 degrees of encoder
+center. Relative to the first rest, lift and elbow may vary 3 degrees, wrist flex
+6 degrees, and the jaw may open 25 degrees. Only the diagnostic accepts the
+observed closed-jaw reading of 2038, three ticks below the 2041 minimum.
+For this follower, start with `mode:=check` at natural rest. No capture is needed.
+A recognized rest must also pass the narrower departure checks before motion.
+See [Why the SO-101 needed a manual lift](RESTING_POSE.md) for the readings,
+the two-stage departure and the difference between recognition and preflight.
+
+The [upstream shoulder lift joint](https://github.com/TheRobotStudio/SO-ARM100/blob/141aea7bcac2744d92998e30268c413202a56f96/Simulation/SO101/so101_new_calib.urdf#L396-L402)
+specifies +/-1.74533 radians (100 degrees). This is a model constraint. The
+follower's EEPROM and calibration agree on 842 to 3240 ticks. Its passive
+853 ticks sit inside that range. The software continues to enforce both
+encoder and model limits for powered motion.
+
+### Passive reference from the depth camera
+
+The read-only check reports the original encoder conversion and a separate
+rest estimate. The estimate applies only near the recorded poses. The camera fit uses side, diagonal and overhead depth
+clouds registered to the visual STL surfaces and each view's tabletop plane.
+Pan and jaw were poorly constrained, so the fit holds pan at the original
+encoder conversion and the empty closed jaw at the URDF endpoint.
+
+| Joint | Encoder degrees | Passive reference degrees |
+| --- | ---: | ---: |
+| Pan | -5.27 | -5.27 |
+| Lift | -104.44 | -107.79 |
+| Elbow | 96.31 | 90.28 |
+| Wrist flex | 79.87 | 76.32 |
+| Wrist roll | 84.09 | 88.40 |
+| Jaw | -10.26 | -10.00 |
+
+The second reference uses a shared wrist and jaw fit. Each fit pairs one
+raised frame (296, 320 or 472) with the returned rest (640), using the
+measured tick differences to constrain flex, roll and jaw. The median
+estimates at 2598, 2017 and 2270 ticks are 51.25, 7.48 and 7.60 degrees
+respectively. Across the three pairs, roll ranges from 6.68 to 8.59 degrees
+and jaw from 7.37 to 8.20 degrees. The pairs share a frame and do not
+provide independent validation of the motor zeros.
+
+`reference_estimate` interpolates between these points and the first rest
+for diagnostics and simulation. Outside that interval it continues with the
+nominal encoder slope. It never writes servo offsets or changes powered goals.
+The current open-jaw rest estimates are 73.21, 7.48 and 7.52 degrees for
+flex, roll and jaw. Replay that pose in Gazebo with
+
+```bash
+ros2 launch so101_pick_place sim.launch.py home_back:=true gui:=false paused:=false auto_exit:=true
+```
+
+The arm folds before centering, checks the five home angles and an empty
+jaw at -8 degrees, then reverses to the recorded open-jaw rest. The two-degree
+margin avoids the simulated jaw sticking at its lower stop. Require the
+`PASS: recorded rest to home and back` message. The Gazebo process can exit
+normally even if a pose check fails. The default pick-and-place simulation
+continues to use the original closed rest.
+
+The rounded angles reproduce the fit with estimated tip clearance of 14.5 mm.
+The local URDF and C++ allow shoulder lift down to -1.885 radians. From the
+recognized open-jaw rest the driver folds first, then centers at home.
+The camera estimate is for visualization and diagnostics only. The driver
+uses measured encoder angles and retains the calibrated motor limits.
+
+For starts outside the recorded rest window, lift, elbow and flex must all be within 3 degrees
+of commanded home or a captured reference and within 8 degrees of home.
+The same absolute pan and roll windows apply. Keep the jaw empty and in range.
+Larger pan and roll changes are staged after the arm folds. Run and hover
+go through the folded waypoint (lift -60, elbow +60, wrist flex +15 degrees).
+Planned elbow flex stays positive, including during recovery.
 
 The default port is `/dev/ttyACM0`. Override it with `port:=/dev/ttyACM1` if needed.
 The check prints actual joint angles and planned targets. Proceed only when the measured
@@ -205,16 +291,15 @@ With Docker, keep `-it`. An SSH disconnect or losing terminal focus can prevent
 key delivery. Keep the physical cutoff accessible and the entire workspace clear.
 
 Begin with the read-only check above. Then, with **no cube or payload** and
-the arm supported at neutral, use the dedicated parking command.
+the arm supported in the seated position, use the dedicated parking command.
 
 ```bash
 ros2 launch so101_pick_place real.launch.py calibration:="$CAL" mode:=home
 ```
 
 After a three-second countdown the program sets the current position, enables
-torque and waits two seconds. Move clear. From neutral the arm goes through a
-raised waypoint, closes the empty jaw, and folds. From the seated start window
-it only adjusts to the seat. Motor position, torque status, temperature, goal
+torque and waits two seconds. Move clear. Home only adjusts to the seat.
+Motor position, torque status, temperature, goal
 registers and tracking are checked. The node publishes measured `/joint_states`.
 
 | Control | Result |
@@ -308,7 +393,7 @@ hardware and CPU-only headless simulation. A native Jazzy desktop is convenient 
 ```bash
 docker build -t so101-jazzy .
 docker run --rm -it so101-jazzy ros2 launch so101_pick_place sim.launch.py \
-  gui:=false auto_exit:=true
+  gui:=false paused:=false auto_exit:=true
 ```
 
 For a smaller hardware-only image, build with
@@ -341,7 +426,7 @@ serial port. The serial tests also emulate the keyboard, a second abort during r
 | Symptom | Action |
 | --- | --- |
 | Missing Gazebo plugin | Build with `-DBUILD_SIM=ON` and source the correct overlay. |
-| Slow graphics on the Jetson | Use `gui:=false auto_exit:=true` or use a Jazzy desktop for simulation. |
+| Slow graphics on the Jetson | Use `gui:=false paused:=false auto_exit:=true` or use a Jazzy desktop for simulation. |
 | No valid motor reply | Check power, USB port, permissions, exclusive serial access and baud rate. |
 | Model or calibration mismatch | Check the actual follower JSON and motor configuration. Do not bypass the check. |
 | Tracking, torque or temperature fault | Stop, support the arm and inspect power, load, clearance and temperature before retrying. |

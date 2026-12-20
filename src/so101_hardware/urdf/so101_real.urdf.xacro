@@ -1,0 +1,54 @@
+<?xml version="1.0"?>
+
+<robot
+  xmlns:xacro="http://www.ros.org/wiki/xacro"
+  name="so101_new_calib">
+
+  <xacro:arg
+    name="port"
+    default="/dev/ttyACM0"/>
+
+  <!-- Existing SO-101 geometry -->
+  <xacro:include
+    filename="$(find my_moveit_config)/urdf/so101_moveit.urdf"/>
+
+  <!-- Physical robot feedback interface -->
+  <ros2_control
+    name="SO101RealHardware"
+    type="system">
+
+    <hardware>
+
+      <plugin>so101_hardware/SO101Hardware</plugin>
+
+      <param name="port">$(arg port)</param>
+
+    </hardware>
+
+    <joint name="shoulder_pan">
+      <state_interface name="position"/>
+    </joint>
+
+    <joint name="shoulder_lift">
+      <state_interface name="position"/>
+    </joint>
+
+    <joint name="elbow_flex">
+      <state_interface name="position"/>
+    </joint>
+
+    <joint name="wrist_flex">
+      <state_interface name="position"/>
+    </joint>
+
+    <joint name="wrist_roll">
+      <state_interface name="position"/>
+    </joint>
+
+    <joint name="gripper">
+      <state_interface name="position"/>
+    </joint>
+
+  </ros2_control>
+
+</robot>

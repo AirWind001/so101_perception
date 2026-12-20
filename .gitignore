@@ -3,3 +3,14 @@
 /log/
 __pycache__/
 *.pyc
+
+
+# Local AI development data
+.codex/
+.private/
+codex-session*.md
+codex-export*.md
+
+# IDE configuration
+.vscode/
+.idea/

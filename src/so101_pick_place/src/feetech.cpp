@@ -158,22 +158,29 @@ void Bus::inspect(const Calibration& cal) {
 }
 
 Ticks Bus::feedback(const Calibration& cal) {
+  const auto pos = diagnostic_feedback();
+  for (const auto& m : cal)
+    check_ticks(m, pos[m.id - 1]);
+  return pos;
+}
+
+Ticks Bus::diagnostic_feedback() {
   Ticks pos{};
-  for (const auto& m : cal) {
-    const auto b = read_bytes(m.id, 40, 26);
+  for (int id = 1; id <= 6; ++id) {
+    const auto b = read_bytes(id, 40, 26);
     if (armed_ && b[0] != 1) {
-      throw std::runtime_error("Lost torque on motor " + std::to_string(m.id));
+      throw std::runtime_error("Lost torque on motor " + std::to_string(id));
     }
     // A broadcast sync write has no per-servo acknowledgment. Confirm its
     // goal register in every subsequent feedback frame, including HOLD.
-    if (armed_ && word(b, 2) != commanded_[m.id - 1]) {
-      throw std::runtime_error("Goal readback mismatch on motor " + std::to_string(m.id));
+    if (armed_ && word(b, 2) != commanded_[id - 1]) {
+      throw std::runtime_error("Goal readback mismatch on motor " + std::to_string(id));
     }
     if (b[23] >= 60 || b[25] != 0) {
-      throw std::runtime_error("Temperature or status fault on motor " + std::to_string(m.id));
+      throw std::runtime_error("Temperature or status fault on motor " + std::to_string(id));
     }
-    pos[m.id - 1] = word(b, 16);
-    check_ticks(m, pos[m.id - 1]);
+    pos[id - 1] = word(b, 16);
+
   }
   return pos;
 }
@@ -208,6 +215,8 @@ void Bus::torque(bool enable) {
 }
 
 void Bus::arm(const Calibration& cal, const Ticks& initial) {
+  for (const auto& m : cal)
+    check_ticks(m, initial[m.id - 1]);
   // Do not enable torque toward an old goal or raise a lower existing cap.
   const int cap = std::min(250, word(read_bytes(6, 48, 2), 0));
   if (cap == 0)
