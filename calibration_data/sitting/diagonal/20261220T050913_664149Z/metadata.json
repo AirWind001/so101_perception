@@ -1,0 +1,99 @@
+{
+    "pose": "sitting",
+    "view": "diagonal",
+    "time_utc": "20261220T050913_664149Z",
+    "camera_name": "RealSense D435IF",
+    "camera_serial": "263822076706",
+    "depth_scale_m": 0.0010000000474974513,
+    "depth_intrinsics": {
+        "width": 640,
+        "height": 480,
+        "fx": 383.3494567871094,
+        "fy": 383.3494567871094,
+        "ppx": 322.4813232421875,
+        "ppy": 240.50210571289062,
+        "distortion_model": "distortion.brown_conrady",
+        "distortion_coefficients": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+        ]
+    },
+    "color_intrinsics": {
+        "width": 640,
+        "height": 480,
+        "fx": 606.9506225585938,
+        "fy": 606.76904296875,
+        "ppx": 330.0438232421875,
+        "ppy": 249.10986328125,
+        "distortion_model": "distortion.inverse_brown_conrady",
+        "distortion_coefficients": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+        ]
+    },
+    "depth_to_color": {
+        "rotation_column_major": [
+            0.999902069568634,
+            -0.01329286303371191,
+            -0.004370093811303377,
+            0.013319640420377254,
+            0.9998923540115356,
+            0.006156487390398979,
+            0.004287785850465298,
+            -0.00621409248560667,
+            0.9999715089797974
+        ],
+        "translation_m": [
+            0.014747722074389458,
+            -0.00013432440755423158,
+            0.00029019973590038717
+        ]
+    },
+    "camera_timestamp_domain": "timestamp_domain.global_time",
+    "number_of_frames": 30,
+    "capture_duration_s": 0.96749146,
+    "joint_names": [
+        "shoulder_pan",
+        "shoulder_lift",
+        "elbow_flex",
+        "wrist_flex",
+        "wrist_roll",
+        "gripper"
+    ],
+    "joint_positions_rad": [
+        -0.02454968618189826,
+        -1.8258829097786833,
+        1.687023747312321,
+        1.3471640292316671,
+        0.07288188085251046,
+        -0.1653267928812211
+    ],
+    "joint_positions_deg": [
+        -1.4065934065934067,
+        -104.61538461538463,
+        96.65934065934066,
+        77.18681318681318,
+        4.175824175824176,
+        -9.472527472527473
+    ],
+    "joint_movement_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+    ],
+    "max_joint_time_difference_ms": 23.301654,
+    "valid_depth_fraction": 0.9505338541666667,
+    "point_cloud_frame": "RealSense depth optical frame",
+    "point_cloud_units": "meters",
+    "depth_image_units": "Raw integer multiplied by depth_scale_m",
+    "joint_time_matching": "Nearest ROS timestamp to camera host receipt time"
+}

@@ -55,6 +55,12 @@ int main(int argc, char**) {
       auto departure = depart_from_rest(start, settings);
       require(departure.size() >= 2 && departure[1].to == seated, "Must visit home first");
       require(!settings.home_only || departure.size() == 2, "Unexpected motion after home");
+      if (!settings.home_only) {
+        require(departure.size() > 2 && departure[2].from == seated &&
+                departure[2].name == "raise to ready", "Skipped the rise after home");
+      }
+      for (size_t k = 1; k < departure.size(); ++k)
+        require(departure[k - 1].to == departure[k].from, "Discontinuous home departure");
       const auto& first = departure.front();
       require(first.from == start && first.to == departure[1].from, "Departure discontinuity");
       Pose last = start;

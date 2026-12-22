@@ -6,7 +6,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <thread>
 
-#include "so101_pick_place/feetech.hpp"
+#include "so101_hardware/feetech.hpp"
 #include "so101_pick_place/motion.hpp"
 
 namespace {
@@ -68,6 +68,7 @@ int main(int argc, char** argv) {
     const auto measured = decode(cal, initial);
     validate(measured);
     const auto path = make_path(measured, speed);
+    check_home_geometry(path);
 
     // Check every programmed point against calibrated motor limits before torque.
     for (const auto& step : path)
@@ -84,6 +85,8 @@ int main(int argc, char** argv) {
       std::this_thread::sleep_for(1s);
     }
 
+    if (bus.feedback(cal) != initial)
+      throw std::runtime_error("Arm changed during countdown");
     bus.arm(cal, initial);
     Pose goal = measured;
     for (const auto& step : path) {

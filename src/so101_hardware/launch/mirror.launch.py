@@ -1,3 +1,6 @@
+import json
+import math
+import os
 from pathlib import Path
 
 import xacro
@@ -58,9 +61,39 @@ def launch_setup(context):
         )
     }
 
+    # This follower's measured zero corrections are specific to its calibration.
+    joints = ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex")
+    offsets = {joint + "_deg": 0.0 for joint in joints}
+    if IfCondition(LaunchConfiguration("corrected")).evaluate(context):
+        default = Path.home() / (
+            ".cache/huggingface/lerobot/calibration/robots/so_follower/"
+            "my_awesome_follower_arm.json"
+        )
+        calibration = json.loads(Path(os.getenv("SO101_CALIBRATION_FILE") or default).read_text())
+        fitted = json.loads((package_path / "config" / "joint_offsets.json").read_text())
+        for joint in joints:
+            fit = fitted[joint]
+            if any(calibration[joint][k] != fit[k] for k in
+                   ("id", "homing_offset", "range_min", "range_max")):
+                raise RuntimeError(
+                    f"{joint} calibration changed. Use corrected:=false until refitted."
+                )
+            value = float(fit["offset_deg"])
+            if not math.isfinite(value) or abs(value) > 10.0:
+                raise ValueError(f"Invalid offset for {joint}")
+            offsets[joint + "_deg"] = value
+
+    mirror_positions = Node(
+        package="so101_hardware",
+        executable="mirror_positions.py",
+        parameters=[offsets],
+        output="screen",
+    )
+
     robot_state_publisher = Node(
         package="robot_state_publisher",
         executable="robot_state_publisher",
+        remappings=[("joint_states", "mirror/joint_states")],
         output="screen",
         parameters=[
             robot_description,
@@ -111,6 +144,7 @@ def launch_setup(context):
     )
 
     return [
+        mirror_positions,
         robot_state_publisher,
         controller_manager,
         joint_state_broadcaster,
@@ -130,6 +164,13 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "rviz",
             default_value="true",
+        ),
+
+        DeclareLaunchArgument(
+            "corrected",
+            default_value="true",
+            choices=["true", "false"],
+            description="Apply the camera-fitted offsets to the RViz mirror only.",
         ),
 
         OpaqueFunction(

@@ -1,0 +1,5 @@
+{
+  "shoulder_lift": {"offset_deg": -2.3, "id": 2, "homing_offset": -817, "range_min": 770, "range_max": 3162},
+  "elbow_flex": {"offset_deg": -6.4, "id": 3, "homing_offset": -1867, "range_min": 936, "range_max": 3135},
+  "wrist_flex": {"offset_deg": -0.8, "id": 4, "homing_offset": -1556, "range_min": 847, "range_max": 3131}
+}

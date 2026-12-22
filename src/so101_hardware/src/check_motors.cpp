@@ -15,10 +15,18 @@ int main(int argc, char ** argv)
   {
     FeetechBus bus;
 
-    bus.open_port(port);
+    const std::string calibration_file =
+      argc > 2 ? argv[2] : default_calibration_path();
+
+    bus.open_port(port, calibration_file);
+
+    const auto & motors = bus.motors();
 
     std::cout << "\nSO-101 READ-ONLY MOTOR CHECK\n";
     std::cout << "Port: " << port << "\n";
+    std::cout << "Calibration: "
+          << calibration_file
+          << "\n";    
     std::cout << "Baud rate: 1000000\n\n";
 
     bool ready = true;

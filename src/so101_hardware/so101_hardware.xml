@@ -8,7 +8,7 @@
     base_class_type="hardware_interface::SystemInterface">
 
     <description>
-      Read-only Feetech STS3215 hardware interface
+      Read-only mirror or explicitly configured Feetech arm interface
       for the SO-101 robot.
     </description>
 

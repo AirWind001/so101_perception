@@ -6,6 +6,6 @@ real_pick_place:
     grip_deg: 5.5
     # Positive raises both low poses, in mm. Range -3 to +3.
     height_trim_mm: 0.0
-    # Encoder zero corrections in degrees, each limited to +/-5.
+    # Legacy trim must stay zero. Both drivers use so101_hardware/config/joint_offsets.json.
     # Order is pan, lift, elbow, wrist flex, wrist roll, jaw.
     zero_trim_deg: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]

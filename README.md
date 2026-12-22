@@ -1,5 +1,9 @@
 # SO-101 pick and place
 
+[MoveIt SRDF home and virtual controller tests](src/my_moveit_config/SRDF_HOME.md#exercise-the-full-controller-on-virtual-motors)
+
+> **Current follower**  Start with [live MoveIt planning](src/my_moveit_config/SRDF_HOME.md). Use the calibrated stable sit. The older hardware examples below use different poses and commands.
+
 ROS 2 Jazzy · Gazebo Harmonic · Jetson Orin Nano
 
 One cycle picks up a **25 mm cube** directly ahead of the shoulder, lifts it **45 mm**,

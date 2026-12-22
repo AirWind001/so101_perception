@@ -74,13 +74,46 @@ def trial(exe, mode, fault=None, launch=False, keys=None, taught=False):
             struct.pack_into("<HH", b, 9, lo, hi)
             struct.pack_into("<H", b, 31, 2048-offset if offset < 0 else offset)
             struct.pack_into("<H", b, 56, tick)
+        if fault == "shift" or (fault and fault.startswith("shared")):
+            lo, hi, offset, tick = [
+                (847, 3211, -1798, 1987), (770, 3162, -817, 772),
+                (936, 3135, -1867, 3137 if fault == "shared_over" else (3135 if fault == "shared_contact" else 3125)),
+                (847, 3131, -1556, 2866 if fault in ("shared_contact", "shared_over") else 2820), (0, 4095, 630, 2095), (2041, 2047, 652, 2047),
+            ][motor-1]
+            cal[name].update(range_min=lo, range_max=hi, homing_offset=offset)
+            struct.pack_into("<HH", b, 9, lo, hi)
+            struct.pack_into("<H", b, 31, 2048-offset if offset < 0 else offset)
+            struct.pack_into("<H", b, 56, tick)
         b[63] = 65 if fault == "hot" else 30
+        if mode == "cycle":
+            lo, hi, offset, tick = [
+                (710,3454,-1813,2015), (846,3273,-908,946), (839,3051,-1777,2977),
+                (799,3142,-1551,2713), (0,4095,575,2047), (2038,3528,632,2044),
+            ][motor-1]
+            cal[name].update(range_min=lo, range_max=hi, homing_offset=offset)
+            struct.pack_into("<HH", b, 9, lo, hi)
+            struct.pack_into("<H", b, 31, 2048-offset if offset < 0 else offset)
+            struct.pack_into("<H", b, 56, tick)
         b[40] = int(mode == "release")
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "follower.json"
         path.write_text(json.dumps(cal))
         if taught:
             (Path(tmp) / "seat.txt").write_text("-0.5 -82.9 89.9 45.7 -0.3 -9")
+        # The test's virtual motors have their own matching ament configuration.
+        marker = Path(tmp) / "share/ament_index/resource_index/packages/so101_hardware"
+        marker.parent.mkdir(parents=True)
+        marker.touch()
+        cfg = Path(tmp) / "share/so101_hardware/config/joint_offsets.json"
+        cfg.parent.mkdir(parents=True)
+        offsets = (-2.3, -6.4, -0.8) if fault == "shift" or (fault and fault.startswith("shared")) else (0, 0, 0)
+        fitted = {n: dict(cal[n], offset_deg=v) for n, v in zip(NAMES[:4], (6.2 if fault == "shared" else 0., *offsets))}
+        if mode == "cycle":
+            fitted = {n:dict(cal[n], offset_deg=v) for n,v in zip(NAMES[:4], (6.2,-2.3,-6.55,-2.15))}
+        if fault == "shared_mismatch":
+            fitted["elbow_flex"]["range_max"] += 1
+        cfg.write_text(json.dumps(fitted))
+        env = dict(os.environ, AMENT_PREFIX_PATH=tmp + ":" + os.getenv("AMENT_PREFIX_PATH", ""))
         port = os.ttyname(slave)
         if launch:
             cmd = [
@@ -112,6 +145,7 @@ def trial(exe, mode, fault=None, launch=False, keys=None, taught=False):
             proc = subprocess.Popen(
                 cmd,
                 stdin=terminal,
+                env=env,
                 stdout=output,
                 stderr=subprocess.STDOUT,
                 preexec_fn=control_terminal,
@@ -199,28 +233,49 @@ def trial(exe, mode, fault=None, launch=False, keys=None, taught=False):
             if keys == "no_tty":
                 assert proc.returncode != 0 and not writes and "foreground terminal" in log, log
                 return
+            if fault == "shared_over":
+                assert not writes and proc.returncode != 0 and "3137 exceeds stored maximum 3135" in log, log
+                return
+            if fault == "shared_mismatch":
+                assert not writes and proc.returncode != 0 and "mismatched joint_offsets" in log, log
+                return
+            if fault in ("shared_contact", "returned_home", "returned"):
+                assert not writes and proc.returncode != 0 and "MoveIt contact" in log, log
+                return
+            if fault == "shared":
+                assert proc.returncode == 0, log
+                if mode == "check_home":
+                    assert not writes and "Read-only checks passed" in log, log
+                    assert "(-107.267 deg)" in log and "(72.255 deg)" in log, log
+                else:
+                    assert "Cycle complete" in log, log
+                    assert goals[0] == [1987, 772, 3125, 2820, 2095, 2047]
+                    assert goals[-1] == [1958, 968, 3075, 2567, 2048, 2041], goals[-1]
+                    assert all(936 <= g[2] <= 3135 and 2041 <= g[5] <= 2047 for g in goals)
+                    assert len(goals) > 100
+                    for prev, cur in zip(goals, goals[1:]):
+                        assert cur[1] >= prev[1] and cur[2] <= prev[2] and cur[3] <= prev[3]
+                        if cur[1:4] != goals[-1][1:4]:
+                            assert cur[0] == goals[0][0] and cur[4:] == goals[0][4:]
+                return
             if fault == "shift":
                 assert not writes and proc.returncode != 0 and "during countdown" in log, log
-                return
-            if fault == "returned_home":
-                assert proc.returncode == 0 and "Cycle complete" in log, log
-                assert goals[0] == [2037, 853, 3093, 2859, 2017, 2269], goals[0]
-                assert goals[-1] == [2096, 1017, 2963, 2556, 2048, 2041], goals[-1]
-                assert len(goals) > 100
-                for prev, cur in zip(goals, goals[1:]):
-                    assert cur[1] >= prev[1] and cur[2] <= prev[2] and cur[3] <= prev[3]
-                    if cur[1:4] != goals[-1][1:4]:
-                        assert cur[0] == goals[0][0] and cur[4:] == goals[0][4:]
-                return
-            if fault == "returned":
-                assert not writes and proc.returncode == 0 and "Read-only checks passed" in log, log
-                assert "rest_estimate_deg=7.48" in log and "rest_estimate_deg=7.52" in log, log
                 return
             if fault in ("rest", "rest_centered"):
                 assert not writes and proc.returncode == 0 and "Natural rest recognized" in log, log
                 assert "Read-only checks passed" not in log, log
                 assert "encoder_deg=-104.44 rest_estimate_deg=-107.79" in log, log
                 assert "encoder_deg=-10.26 rest_estimate_deg=-10.00" in log, log
+                return
+            if mode == "cycle":
+                assert proc.returncode == 0 and "Cycle complete" in log, log
+                assert writes[:3]==[48,42,40] and goals[0]==[2015,946,2977,2713,2047,2044]
+                assert goals[-1]==[2016,941,2976,2754,2047,2044]
+                assert max(g[0] for g in goals)>2300 and max(g[5] for g in goals)>2400
+                print("Sit-to-sit pick and place passed",len(goals),"virtual goals")
+                return
+            if mode == "release":
+                assert proc.returncode != 0 and not writes and "Sit calibration mismatch" in log, log
                 return
             assert (proc.returncode == 0) == (fault is None), log
             if keys == "cancel":
@@ -248,8 +303,6 @@ def trial(exe, mode, fault=None, launch=False, keys=None, taught=False):
                 assert not writes, log
                 if not fault:
                     assert "Read-only checks passed" in log, log
-            elif mode == "release":
-                assert writes == [40] and all(b[40] == 0 for b in registers.values())
             else:
                 assert writes[:3] == [48, 42, 40] and len(goals) > 200, log
                 assert goals[-1] == [2048, 1024, 3015, 2617, 2048, 1200], goals[-1]
@@ -271,11 +324,18 @@ def trial(exe, mode, fault=None, launch=False, keys=None, taught=False):
 if __name__ == "__main__":
     if sys.argv[1] == "--launch":
         trial("", sys.argv[2], launch=True, keys=sys.argv[3] if len(sys.argv) > 3 else None)
+    elif sys.argv[2:] == ["--cycle"]:
+        trial(sys.argv[1], "cycle")
     elif len(sys.argv) > 2:
         trial(sys.argv[1], "run", keys="no_tty")
         trial(sys.argv[1], "run", keys="cancel")
         trial(sys.argv[1], "run", keys="abort")
     else:
+        trial(sys.argv[1], "home", "shared_contact")
+        trial(sys.argv[1], "home", "shared_over")
+        trial(sys.argv[1], "home", "shared_mismatch")
+        trial(sys.argv[1], "check_home", "shared")
+        trial(sys.argv[1], "home", "shared")
         trial(sys.argv[1], "check")
         for case in ("returned", "bent", "wide"):
             trial(sys.argv[1], "check", case)

@@ -1,5 +1,7 @@
 # Why the SO-101 needed a manual lift
 
+> **Current follower**  Powered motion is blocked at natural rest. See the [shared calibration and read-only home check](src/so101_hardware/MIRROR.md#read-only-folded-home-check) before using any earlier instructions below.
+
 The arm settles a little farther back under gravity than the original software
 allowed. On this follower the shoulder reads **-104.44 degrees** while sitting.
 The old software stopped at **-100 degrees**. Lifting the arm by hand moved it

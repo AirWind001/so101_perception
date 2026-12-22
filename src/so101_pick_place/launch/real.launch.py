@@ -12,8 +12,10 @@ from launch_ros.parameter_descriptions import ParameterValue
 
 def finish(event, context):
     if event.returncode and not context.is_shutdown:
+        if LaunchConfiguration("mode").perform(context) in ("check_home", "check", "cycle_check"):
+            raise RuntimeError("Read-only check failed. See the driver diagnostic. No motor commands sent.")
         raise RuntimeError(
-            "SO-101 driver stopped with a fault. Check the log. Torque may remain on."
+            "Driver stopped. See the preceding diagnostic. Powered modes may retain torque."
         )
     return [Shutdown(reason="Hardware program finished")]
 
@@ -22,7 +24,8 @@ def start(context, share):
     def arg(name):
         return LaunchConfiguration(name).perform(context)
 
-    raw = arg("calibration")
+    import os
+    raw = arg("calibration") or os.getenv("SO101_CALIBRATION_FILE", "")
     if raw:
         calibration = Path(raw).expanduser()
     else:
@@ -60,6 +63,7 @@ def start(context, share):
         Node(
             package="robot_state_publisher",
             executable="robot_state_publisher",
+            remappings=[("joint_states", "calibrated_joint_states")],
             parameters=[{"robot_description": ParameterValue(robot, value_type=str)}],
         ),
         Node(
@@ -87,7 +91,7 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 "mode",
                 default_value="check",
-                choices=["check", "capture", "home", "hover", "run", "release"],
+                choices=["cycle_check", "cycle", "check", "capture", "home", "check_home", "hover", "run", "release"],
             ),
             DeclareLaunchArgument("calibration", default_value=""),
             DeclareLaunchArgument(

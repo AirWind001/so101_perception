@@ -41,7 +41,8 @@
   <exec_depend>moveit_setup_assistant</exec_depend>
   <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>rviz2</exec_depend>
-  <exec_depend>rviz_common</exec_depend>
+  <depend>rviz_common</depend>
+  <build_depend>qtbase5-dev</build_depend>
   <exec_depend>rviz_default_plugins</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>launch_ros</exec_depend>
@@ -53,4 +54,20 @@
   <export>
       <build_type>ament_cmake</build_type>
   </export>
+  <depend>ament_index_cpp</depend>
+  <depend>moveit_core</depend>
+  <depend>moveit_msgs</depend>
+  <depend>pluginlib</depend>
+  <depend>rclcpp</depend>
+  <depend>srdfdom</depend>
+  <depend>urdf</depend>
+  <exec_depend>controller_manager_msgs</exec_depend>
+  <exec_depend>lifecycle_msgs</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <depend>shape_msgs</depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>pilz_industrial_motion_planner</exec_depend>
+  <exec_depend>control_msgs</exec_depend>
 </package>

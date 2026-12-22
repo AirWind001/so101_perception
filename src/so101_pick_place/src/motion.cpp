@@ -7,14 +7,6 @@
 #include <stdexcept>
 
 namespace so101 {
-void validate(const Pose& q) {
-  for (size_t i = 0; i < q.size(); ++i) {
-    if (!std::isfinite(q[i]) || q[i] < lower[i] || q[i] > upper[i]) {
-      throw std::runtime_error(std::string(names[i]) + " outside SO-101 URDF limits");
-    }
-  }
-}
-
 Pose vertical(double pan, double height, double jaw) {
   // Planar IK from so101_new_calib.urdf with the tool pointing down.
   // The base STL bottom is 2.4 mm below base_link. The jaw origin is
@@ -216,28 +208,20 @@ std::vector<Step> plan(const Pose& start, const Settings& s) {
   };
   const double down = s.hover ? 0.030 : s.height_trim;
   const double closed = s.hover ? open_jaw : s.grip;
-  // The follower can report a small repeatable elbow offset while already
-  // holding the folded pose. Avoid a tiny correction and settling timeout.
-  // Start the established upward transition from the measured folded state.
-  const bool folded_start = !s.home_only && !resting &&
-                            std::abs(start[1] - seated[1]) <= rad(8) &&
-                            std::abs(start[2] - seated[2]) <= rad(8) &&
-                            std::abs(start[3] - seated[3]) <= rad(8);
-  // Clear the table without sweeping the pan or twisting a low gripper.
-  if (!folded_start && (resting || std::abs(start[4]) > rad(10) ||
-                        std::abs(start[0]) > rad(3))) {
+  // depart_from_rest replaces the initial alignment only. Keep the
+  // subsequent rise to ready intact even when starting close to home.
+  if (resting || std::abs(start[4]) > rad(10) || std::abs(start[0]) > rad(3)) {
     Pose clear = seated;
     clear[0] = start[0];
     clear[4] = start[4];
     clear[5] = start[5];
     add("fold before centering", 3.0, clear);
   }
-  if (!folded_start)
-    add(s.home_only ? "sit" : "align seated", 2.4, seated);
+  add(s.home_only ? "sit" : "align seated", 2.4, seated);
   if (s.home_only)
     return path;
   Pose high = ready;
-  high[5] = folded_start ? start[5] : seated[5];
+  high[5] = seated[5];
   add("raise to ready", 4.0, high);
   parking = false;
   add("open at ready", 2.4, ready);
@@ -255,7 +239,7 @@ std::vector<Step> plan(const Pose& start, const Settings& s) {
   add("withdraw", 2.7, vertical(right, travel, open_jaw));
   add("turn back", 2.5, vertical(0, travel, open_jaw));
   add("return to ready", 5.0, ready);
-  high[5] = folded_start ? start[5] : seated[5];
+  high[5] = seated[5];
   add("close empty jaw", 2.4, high);
   parking = true;
   add("sit", 4.0, seated);

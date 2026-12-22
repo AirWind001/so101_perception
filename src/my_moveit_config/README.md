@@ -27,11 +27,10 @@ The existing demo.launch.py uses mock joints and is a separate alternative.
 
 1. Wait for Gazebo to be playing and for all three controllers to activate.
 2. In RViz open MotionPlanning and select the **ur_manipulator** planning group.
-3. Use **Current State** for the start and **ready** for the goal.
+3. Use **Current State** for the start and **home** for the goal.
 4. Click **Plan & Execute**. Watch the physical model in Gazebo and the
    current robot state in RViz. **Plan** alone shows only the planned path.
-5. Choose **folded_home** and repeat to return. The original **home** and
-   **sit** presets are unchanged. For the jaw select **gripper** and use
+5. Choose **sit** and repeat to return. For the jaw select **gripper** and use
    the Joints tab to set a goal, for example 0.24 radians.
 
 The table is included in the planning model. There is no depth camera or

@@ -25,25 +25,11 @@
         <joint name="wrist_roll" value="0"/>
     </group_state>
     <group_state name="sit" group="ur_manipulator">
-        <joint name="elbow_flex" value="1.5"/>
-        <joint name="shoulder_lift" value="-1.76"/>
-        <joint name="shoulder_pan" value="0"/>
-        <joint name="wrist_flex" value="1.15"/>
-        <joint name="wrist_roll" value="1.57"/>
-    </group_state>
-    <group_state name="folded_home" group="ur_manipulator">
-        <joint name="shoulder_pan" value="0"/>
-        <joint name="shoulder_lift" value="-1.57079633"/>
-        <joint name="elbow_flex" value="1.48352986"/>
-        <joint name="wrist_flex" value="0.87266463"/>
-        <joint name="wrist_roll" value="0"/>
-    </group_state>
-    <group_state name="ready" group="ur_manipulator">
-        <joint name="shoulder_pan" value="0"/>
-        <joint name="shoulder_lift" value="-1.04719755"/>
-        <joint name="elbow_flex" value="1.04719755"/>
-        <joint name="wrist_flex" value="0.26179939"/>
-        <joint name="wrist_roll" value="0"/>
+        <joint name="shoulder_pan" value="0.0069429581"/>
+        <joint name="shoulder_lift" value="-1.7563190725"/>
+        <joint name="elbow_flex" value="1.4676013374"/>
+        <joint name="wrist_flex" value="1.1646428663"/>
+        <joint name="wrist_roll" value="-0.0007671776"/>
     </group_state>
     <!--END EFFECTOR: Purpose: Represent information about an end effector.-->
     <end_effector name="hand_ee" parent_link="wrist_link" group="gripper" parent_group="ur_manipulator"/>
