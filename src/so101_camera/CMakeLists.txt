@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.8)
+project(so101_camera)
+find_package(ament_cmake REQUIRED)
+install(DIRECTORY config launch DESTINATION share/so101_camera)
+ament_package()

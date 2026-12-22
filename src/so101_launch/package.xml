@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>so101_launch</name>
+  <version>0.1.0</version>
+  <description>Top-level SO-101 simulation and real robot launch entry points.</description>
+  <maintainer email="arvind@example.com">Arvind</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>hardware_interface</exec_depend>
+  <exec_depend>ros_gz_sim</exec_depend>
+  <exec_depend>ros_gz_bridge</exec_depend>
+  <exec_depend>rosgraph_msgs</exec_depend>
+  <exec_depend>so101_manipulation</exec_depend>
+  <exec_depend>moveit_config</exec_depend>
+  <exec_depend>so101_hardware</exec_depend>
+  <exec_depend>so101_description</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

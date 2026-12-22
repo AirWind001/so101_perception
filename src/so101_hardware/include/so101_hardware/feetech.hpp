@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include "my_moveit_config/joints.hpp"
+#include "so101_hardware/joints.hpp"
 
 namespace so101 {
 struct Motor {

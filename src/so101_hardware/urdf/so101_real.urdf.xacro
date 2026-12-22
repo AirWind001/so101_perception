@@ -10,7 +10,7 @@
 
   <!-- Existing SO-101 geometry -->
   <xacro:include
-    filename="$(find my_moveit_config)/urdf/so101_moveit.urdf"/>
+    filename="$(find moveit_config)/urdf/so101_moveit.urdf"/>
 
   <!-- Physical robot feedback interface -->
   <ros2_control

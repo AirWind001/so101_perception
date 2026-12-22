@@ -17,18 +17,25 @@ find_package(rclcpp_lifecycle REQUIRED)
 
 find_package(nlohmann_json REQUIRED)
 find_package(ament_index_cpp REQUIRED)
-find_package(my_moveit_config REQUIRED)
+find_package(moveit_core REQUIRED)
+find_package(moveit_msgs REQUIRED)
+find_package(shape_msgs REQUIRED)
+find_package(srdfdom REQUIRED)
+find_package(urdf REQUIRED)
 find_package(yaml_cpp_vendor REQUIRED)
 find_package(yaml-cpp REQUIRED)
 
 add_library(so101_bus SHARED src/feetech.cpp)
 target_include_directories(so101_bus PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
-ament_target_dependencies(so101_bus my_moveit_config ament_index_cpp)
+ament_target_dependencies(so101_bus ament_index_cpp)
 target_link_libraries(so101_bus nlohmann_json::nlohmann_json yaml-cpp::yaml-cpp)
+add_library(so101_geometry SHARED src/geometry.cpp)
+target_include_directories(so101_geometry PRIVATE include)
+ament_target_dependencies(so101_geometry ament_index_cpp moveit_core moveit_msgs shape_msgs srdfdom urdf)
 add_executable(return_sit src/return_sit.cpp)
-ament_target_dependencies(return_sit rclcpp my_moveit_config)
-target_link_libraries(return_sit so101_bus)
+ament_target_dependencies(return_sit rclcpp)
+target_link_libraries(return_sit so101_bus so101_geometry)
 install(TARGETS return_sit DESTINATION lib/${PROJECT_NAME})
 
 
@@ -55,7 +62,7 @@ ament_target_dependencies(${PROJECT_NAME}
 )
 
 target_link_libraries(${PROJECT_NAME}
-  so101_bus
+  so101_bus so101_geometry
   nlohmann_json::nlohmann_json
 )
 
@@ -90,7 +97,7 @@ target_link_libraries(check_motors
 # ============================================================
 
 install(
-  TARGETS ${PROJECT_NAME} so101_bus
+  TARGETS ${PROJECT_NAME} so101_bus so101_geometry
   EXPORT export_${PROJECT_NAME}
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
@@ -127,7 +134,8 @@ ament_export_targets(
 )
 
 ament_export_dependencies(
-  my_moveit_config ament_index_cpp yaml_cpp_vendor yaml-cpp
+  moveit_core moveit_msgs shape_msgs srdfdom urdf
+  ament_index_cpp yaml_cpp_vendor yaml-cpp
   hardware_interface
   pluginlib
   rclcpp

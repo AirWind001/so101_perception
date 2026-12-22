@@ -45,8 +45,13 @@
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
 
-  <depend>my_moveit_config</depend>
+  <depend>moveit_core</depend>
+  <depend>moveit_msgs</depend>
+  <depend>shape_msgs</depend>
+  <depend>srdfdom</depend>
+  <depend>urdf</depend>
   <depend>ament_index_cpp</depend>
+  <depend>so101_description</depend>
   <depend>yaml_cpp_vendor</depend>
 
   <export>

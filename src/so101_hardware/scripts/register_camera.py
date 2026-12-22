@@ -27,7 +27,7 @@ DATASET_ROOT = WORKSPACE / "calibration_data"
 MODEL_PACKAGE = (
     WORKSPACE
     / "src"
-    / "my_moveit_config"
+    / "moveit_config"
 )
 
 URDF_FILE = (
@@ -150,7 +150,7 @@ def parse_vector(text, default):
 
 def resolve_mesh_path(filename):
 
-    prefix = "package://my_moveit_config/"
+    prefix = "package://moveit_config/"
 
     if filename.startswith(prefix):
 

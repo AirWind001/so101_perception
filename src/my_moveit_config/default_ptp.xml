@@ -1,5 +1,0 @@
-<library path="so101_default_ptp">
-  <class name="so101/DefaultPTP" type="so101::DefaultPTP" base_class_type="planning_interface::PlanningRequestAdapter">
-    <description>Resolve empty RViz planner IDs before invoking Pilz.</description>
-  </class>
-</library>

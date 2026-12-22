@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="so101_new_calib">
+  <xacro:arg name="port" default="/dev/ttyACM0"/>
+  <xacro:arg name="calibration" default=""/>
+  <xacro:arg name="arm_transport" default=""/>
+  <xacro:include filename="$(find so101_description)/urdf/so101_new_calib.urdf"/>
+  <xacro:include filename="so101_real.ros2_control.xacro"/>
+  <xacro:so101_real_ros2_control
+      name="SO101RealHardware"
+      port="$(arg port)"
+      calibration="$(arg calibration)"
+      arm_transport="$(arg arm_transport)"/>
+</robot>

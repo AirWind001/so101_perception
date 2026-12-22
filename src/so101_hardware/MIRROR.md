@@ -39,7 +39,7 @@ corrected:=false until the offsets are measured again.
 Stop the mirror first. Launch the live planning view and select **home** then **Plan**.
 
 ```bash
-ros2 launch my_moveit_config real_moveit.launch.py
+ros2 launch moveit_config real_moveit.launch.py
 ```
 
 This mode reads the follower and disables execution. The model includes the tabletop but cannot detect other objects.
@@ -47,7 +47,7 @@ This mode reads the follower and disables execution. The model includes the tabl
 ## Offline RViz preview
 
 ```bash
-ros2 launch my_moveit_config srdf_home.launch.py start:=example
+ros2 launch moveit_config srdf_home.launch.py start:=example
 ```
 
 This preview uses a hypothetical start without opening a motor port.
@@ -89,7 +89,7 @@ during shutdown. Both final launches exited with code zero.
 cd /home/airwind/pick_place_ws
 source /opt/ros/jazzy/setup.bash
 source install/setup.bash
-colcon build --symlink-install --packages-select my_moveit_config so101_hardware
+colcon build --symlink-install --packages-select moveit_config so101_hardware
 source install/setup.bash
 ```
 
